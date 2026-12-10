@@ -3,7 +3,7 @@
 //	kvdb node -id n1 -addr 127.0.0.1:7001 -peers n2=127.0.0.1:7002,n3=127.0.0.1:7003 -data data/n1
 //	kvdb cluster -nodes 3 -base-port 7001 -data data
 //	kvdb put vardas '"Jonas"' -w majority
-//	kvdb get vardas -node 127.0.0.1:7003
+//	kvdb get vardas -node 3
 //	kvdb putall a=1 b=2 -w all
 //	kvdb delete a
 //	kvdb traverse a -page-size 10
@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,7 +54,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `Naudojimas:
   kvdb node -id ID -addr HOST:PORT -peers ID=HOST:PORT,... -data DIR
   kvdb cluster [-nodes 3] [-base-port 7001] [-data data]
-  kvdb get KEY [-node ADDR]
+  kvdb get KEY [-node 1|2|3|ADDR]
   kvdb put KEY VALUE [-w 1|2|majority|all]
   kvdb putall KEY=VALUE... [-w ...]
   kvdb delete KEY [-w ...]
@@ -184,15 +185,27 @@ func parseValue(s string) json.RawMessage {
 	return raw
 }
 
+// resolveNode leidžia -node nurodyti trumpai: "1" arba "n1" – pirmas mazgas iš -nodes sąrašo.
+// Visa host:port forma ir tuščia reikšmė paliekamos nepakeistos.
+func resolveNode(s string, nodes []string) string {
+	t := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(s)), "n")
+	if i, err := strconv.Atoi(t); err == nil && i >= 1 && i <= len(nodes) {
+		return strings.TrimSpace(nodes[i-1])
+	}
+	return s
+}
+
 func runClient(cmd string, args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	nodes := fs.String("nodes", defaultNodes, "klasterio mazgai")
-	readNode := fs.String("node", "", "skaityti iš konkretaus mazgo")
+	readNode := fs.String("node", "", "skaityti iš konkretaus mazgo: 1, 2, 3 (arba n1…) arba host:port")
 	w := fs.String("w", "1", "rašymo patikimumas: 1, 2, majority, all")
 	pageSize := fs.Int("page-size", 10, "traverse puslapio dydis")
 	pages := fs.Int("pages", 0, "kiek puslapių rodyti (0 = visus)")
 	pos := parseArgs(fs, args)
-	db := client.New(strings.Split(*nodes, ","))
+	nodeList := strings.Split(*nodes, ",")
+	*readNode = resolveNode(*readNode, nodeList)
+	db := client.New(nodeList)
 	need := func(n int) error {
 		if len(pos) < n {
 			return fmt.Errorf("%s: trūksta argumentų", cmd)

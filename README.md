@@ -38,7 +38,7 @@ Komandinė eilutė (numatytai jungiasi prie 7001–7003, keičiama `-nodes`):
 ./kvdb.exe status
 ./kvdb.exe put vardas '"Jonas"' -w majority
 ./kvdb.exe putall a=1 b=2 'c={"x":3}' -w all
-./kvdb.exe get vardas -node 127.0.0.1:7003     # skaityti iš konkrečios replikos
+./kvdb.exe get vardas -node 3                  # skaityti iš 3 mazgo (arba pilnas adresas 127.0.0.1:7003)
 ./kvdb.exe delete a -w 2                       # išveda ištrintą reikšmę
 ./kvdb.exe traverse a -page-size 2
 ```
