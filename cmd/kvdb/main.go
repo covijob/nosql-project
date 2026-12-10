@@ -6,7 +6,8 @@
 //	kvdb get vardas -node 3
 //	kvdb putall a=1 b=2 -w all
 //	kvdb delete a
-//	kvdb traverse a -page-size 10
+//	kvdb traverse a -page-size 10 [-pages 1]
+//	kvdb continue KURSORIUS [-node 2]
 //	kvdb status
 package main
 
@@ -39,7 +40,7 @@ func main() {
 		err = runNode(args)
 	case "cluster":
 		err = runCluster(args)
-	case "get", "put", "putall", "delete", "traverse", "status":
+	case "get", "put", "putall", "delete", "traverse", "continue", "status":
 		err = runClient(cmd, args)
 	default:
 		usage()
@@ -58,7 +59,8 @@ func usage() {
   kvdb put KEY VALUE [-w 1|2|majority|all]
   kvdb putall KEY=VALUE... [-w ...]
   kvdb delete KEY [-w ...]
-  kvdb traverse [KEY] [-page-size 10] [-pages 0]
+  kvdb traverse [KEY] [-page-size 10] [-pages 0]   (-pages N: sustoti ir parodyti kursorių)
+  kvdb continue CURSOR [-node 1|2|3|ADDR]          (kitas puslapis pagal kursorių)
   kvdb status
 Kliento komandos priima -nodes ADDR,ADDR,... (numatyta `+defaultNodes+`)`)
 	os.Exit(2)
@@ -195,6 +197,31 @@ func resolveNode(s string, nodes []string) string {
 	return s
 }
 
+// printPages spausdina iki maxPages puslapių (0 = visus). Jei sustota anksčiau nei baigėsi
+// duomenys, parodo kursorių, kurį galima paduoti `kvdb continue`.
+func printPages(db *client.Client, cur *client.Cursor, maxPages int) error {
+	for i := 1; maxPages == 0 || i <= maxPages; i++ {
+		page, err := db.Continue(cur)
+		if err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			fmt.Println("(pabaiga – daugiau įrašų nėra)")
+			return nil
+		}
+		fmt.Printf("--- puslapis %d (mazgas %s) ---\n", i, cur.Node)
+		for _, kv := range page {
+			fmt.Printf("%s = %s\n", kv.Key, kv.Value)
+		}
+		if cur.Done {
+			fmt.Println("(pabaiga – daugiau įrašų nėra)")
+			return nil
+		}
+	}
+	fmt.Println("cursor:", cur.Token)
+	return nil
+}
+
 func runClient(cmd string, args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	nodes := fs.String("nodes", defaultNodes, "klasterio mazgai")
@@ -265,19 +292,12 @@ func runClient(cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
-		for i := 1; *pages == 0 || i <= *pages; i++ {
-			page, err := db.Continue(cur)
-			if err != nil {
-				return err
-			}
-			if len(page) == 0 {
-				break
-			}
-			fmt.Printf("--- puslapis %d (mazgas %s) ---\n", i, cur.Node)
-			for _, kv := range page {
-				fmt.Printf("%s = %s\n", kv.Key, kv.Value)
-			}
+		return printPages(db, cur, *pages)
+	case "continue":
+		if err := need(1); err != nil {
+			return err
 		}
+		return printPages(db, &client.Cursor{Token: pos[0], Node: *readNode}, max(*pages, 1))
 	case "status":
 		for _, addr := range db.Nodes() {
 			s, err := db.Status(addr)
